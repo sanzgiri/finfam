@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment-retry.outputs.page_url || steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -75,9 +75,31 @@ jobs:
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact
+        id: upload
+        continue-on-error: true
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      # GitHub's Pages/artifact service flakes intermittently (observed
+      # Nov 11, Nov 24-27, Dec 4-6, 2026: upload/deploy failed after all
+      # data steps succeeded, and a later re-run worked). Retry once
+      # after a pause instead of failing the whole run.
+      - name: Wait before upload retry
+        if: steps.upload.outcome == 'failure'
+        run: sleep 60
+      - name: Upload Pages artifact (retry)
+        if: steps.upload.outcome == 'failure'
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
       - name: Deploy to GitHub Pages
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: Wait before deploy retry
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+      - name: Deploy to GitHub Pages (retry)
+        id: deployment-retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
